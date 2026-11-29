@@ -38,5 +38,7 @@ Use `win-x86` or `win-x64` in place of `win-arm64` for the other builds.
 ## Releases
 
 Pushing a version tag such as `v1.0.0` runs the Windows build matrix and
-publishes all three EXEs as assets on a GitHub Release. A manual workflow run
-builds downloadable workflow artifacts without creating a release.
+publishes all three EXEs as assets on that GitHub Release. A manual workflow
+run can build artifacts alone, or you can supply an existing `release_tag` to
+attach the packages to that GitHub Release.
+
