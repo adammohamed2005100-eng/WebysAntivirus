@@ -1,0 +1,67 @@
+name: Build Windows packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-arm64, win-x86, win-x64]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained EXE
+        shell: pwsh
+        run: |
+          dotnet publish .\WebysAntivirus.csproj -c Release -r ${{ matrix.rid }} --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false -o .\publish\${{ matrix.rid }}
+          Move-Item .\publish\${{ matrix.rid }}\WebysAntivirus.exe .\publish\WebysAntivirus-${{ matrix.rid }}.exe
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebysAntivirus-${{ matrix.rid }}
+          path: .\publish\WebysAntivirus-${{ matrix.rid }}.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach installers to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download architecture packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: WebysAntivirus-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = Get-ChildItem .\release-assets\WebysAntivirus-*.exe | ForEach-Object { $_.FullName }
+          if ($assets.Count -ne 3) { throw "Expected three Windows packages; found $($assets.Count)." }
+          gh release create $env:GITHUB_REF_NAME $assets --repo $env:GITHUB_REPOSITORY --generate-notes --verify-tag
