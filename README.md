@@ -1,18 +1,13 @@
-# Weby's Antivirus for Windows
+# Weby's Antivirus
 
-A small, visible Windows repair helper branded for Webys Websites. It launches
-Microsoft Defender and built-in Windows repair tools only after the user picks
-an action and confirms it. Repairs requiring elevation trigger Windows UAC.
-
-This is a starter utility, not a replacement for a full antivirus product. It
-does not promise to find or fix every malware infection or computer problem.
-The Defender quick scan can quarantine threats according to the computer's
-existing Windows Security settings. Drive repair can modify file system data;
-back up important files first.
+Small, visible computer-care helpers branded for Webys Websites. They open
+built-in operating-system tools and require the computer owner to choose and
+confirm actions. These beta utilities are not replacements for full antivirus
+products and do not promise to fix every malware infection or computer issue.
 
 ## Windows downloads
 
-The GitHub Releases page will provide three self-contained EXE files:
+The Windows beta includes three self-contained EXE files:
 
 | File | Intended Windows devices |
 | --- | --- |
@@ -20,25 +15,27 @@ The GitHub Releases page will provide three self-contained EXE files:
 | `WebysAntivirus-win-x86.exe` | 32-bit Windows PCs |
 | `WebysAntivirus-win-x64.exe` | 64-bit Intel or AMD Windows PCs |
 
-The ARM64 build is not for 32-bit ARM Windows. Choose the package matching
-Windows' system type in Settings → System → About.
+The Windows helper launches Microsoft Defender and built-in Windows repair
+tools after the user confirms each action. Drive repair can modify file system
+data; back up important files first.
 
-## Build
+## Mac download
 
-Requires the .NET 8 SDK. To publish one architecture:
+The Mac beta installer is `WebysAntivirus-macOS-universal-beta.pkg`. It installs
+a universal app for macOS 13 and later on Apple Silicon and Intel Macs. It opens
+Apple's Software Update, Login Items settings, Activity Monitor, and Disk
+Utility. The user performs any scan, review, or repair in those Apple tools.
+It does not automatically scan for or remove viruses.
 
-```powershell
-dotnet publish .\WebysAntivirus.csproj -c Release -r win-arm64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-arm64
-```
+The Mac package is unsigned and not notarized because no Apple Developer ID
+signing credentials were provided. macOS may show a security warning when
+opening it. For public distribution without that warning, sign the package
+with a Developer ID Installer certificate and notarize it.
 
-Use `win-x86` or `win-x64` in place of `win-arm64` for the other builds.
+## Build and releases
 
-## Releases
-
-Pushing a version tag such as `v1.0.0` runs the Windows build matrix and
-publishes all three EXEs as assets on that GitHub Release. A manual workflow
-run can build artifacts alone, or you can supply an existing `release_tag` to
-attach the packages to that GitHub Release.
-
+Windows EXEs are published from `.github/workflows/windows-release.yml`.
+The universal macOS installer is built on a macOS GitHub Actions runner from
+`macos/WebysAntivirusMac.swift` and published by
+`.github/workflows/macos-package.yml`. The Mac workflow can create a separate
+prerelease tagged `mac-v1.0.0-beta`.
