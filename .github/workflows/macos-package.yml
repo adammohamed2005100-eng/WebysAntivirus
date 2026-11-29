@@ -29,8 +29,8 @@ jobs:
           set -euo pipefail
           APP="build/WebysAntivirus.app"
           mkdir -p "$APP/Contents/MacOS" build/stage/Applications
-          swiftc -target arm64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/WebysAntivirus-arm64
-          swiftc -target x86_64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/WebysAntivirus-x86_64
+          swiftc -parse-as-library -target arm64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/WebysAntivirus-arm64
+          swiftc -parse-as-library -target x86_64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/WebysAntivirus-x86_64
           lipo -create build/WebysAntivirus-arm64 build/WebysAntivirus-x86_64 -output "$APP/Contents/MacOS/WebysAntivirus"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
