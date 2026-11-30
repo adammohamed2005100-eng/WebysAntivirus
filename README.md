@@ -1,9 +1,8 @@
-# Weby's Antivirus
+# Weby's Antivirus beta
 
-Small, visible computer-care helpers branded for Webys Websites. They open
-built-in operating-system tools and require the computer owner to choose and
-confirm actions. These beta utilities are not replacements for full antivirus
-products and do not promise to fix every malware infection or computer issue.
+This repo contains visible, user-controlled computer-care utilities. The Android
+beta includes an original local file scanning engine. None of these beta tools
+can promise to find or fix every malware infection or computer problem.
 
 ## Windows downloads
 
@@ -15,27 +14,40 @@ The Windows beta includes three self-contained EXE files:
 | `WebysAntivirus-win-x86.exe` | 32-bit Windows PCs |
 | `WebysAntivirus-win-x64.exe` | 64-bit Intel or AMD Windows PCs |
 
-The Windows helper launches Microsoft Defender and built-in Windows repair
-tools after the user confirms each action. Drive repair can modify file system
+The current Windows helper uses Microsoft Defender and built-in Windows repair
+tools after the user confirms each action. Drive repair can change file-system
 data; back up important files first.
 
-## Mac download
+## macOS download
 
-The Mac beta installer is `WebysAntivirus-macOS-universal-beta.pkg`. It installs
-a universal app for macOS 13 and later on Apple Silicon and Intel Macs. It opens
-Apple's Software Update, Login Items settings, Activity Monitor, and Disk
-Utility. The user performs any scan, review, or repair in those Apple tools.
-It does not automatically scan for or remove viruses.
+`WebysAntivirus-macOS-universal-beta.pkg` installs a universal app for macOS 13+
+on Apple Silicon and Intel Macs. This current Mac helper opens Apple's system
+maintenance tools; it does not include its own virus scanner yet.
 
 The Mac package is unsigned and not notarized because no Apple Developer ID
-signing credentials were provided. macOS may show a security warning when
-opening it. For public distribution without that warning, sign the package
-with a Developer ID Installer certificate and notarize it.
+signing credentials were provided. macOS may show a security warning when it is
+opened. Apple recommends a Developer ID installer signature for independent
+distribution.
 
-## Build and releases
+## Android beta
 
-Windows EXEs are published from `.github/workflows/windows-release.yml`.
-The universal macOS installer is built on a macOS GitHub Actions runner from
-`macos/WebysAntivirusMac.swift` and published by
-`.github/workflows/macos-package.yml`. The Mac workflow can create a separate
-prerelease tagged `mac-v1.0.0-beta`.
+`WebysAntivirus-android-beta-debug.apk` is a debug-signed preview for direct
+device installation. `WebysAntivirus-android-beta-unsigned.aab` is the Android
+App Bundle format used for new Google Play listings, but it is unsigned and
+cannot be uploaded to Play until the publisher signs it with their upload key.
+
+The original local scanner checks one file selected by the user, up to 25 MB,
+for the harmless EICAR test signature and a small set of suspicious script
+patterns. It uses no built-in antivirus engine, sends no file data over the
+network, and does not scan all apps or storage. A warning is not proof of
+malware; a clean result is not proof of safety.
+
+## Build workflows
+
+- Windows packages: `.github/workflows/windows-release.yml`
+- macOS installer: `.github/workflows/macos-package.yml`
+- Android APK and AAB: `.github/workflows/android-package.yml`
+
+Android builds target API 36. The Android workflow can attach its APK and AAB to
+an existing beta release. A new personal Play Console account must complete
+Google's required closed test before it can publish to production.
