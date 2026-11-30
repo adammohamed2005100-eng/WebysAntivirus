@@ -1,0 +1,61 @@
+name: Build Android beta packages
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing beta release tag for the APK and AAB
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Build Android APK and AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 16 build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build preview APK and Play-format bundle
+        run: |
+          gradle --no-daemon :app:assembleDebug :app:bundleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/WebysAntivirus-android-beta-debug.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/WebysAntivirus-android-beta-unsigned.aab
+
+      - name: Publish beta assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then TAG="$GITHUB_REF_NAME"; fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Weby's Antivirus Beta $TAG" --notes "Beta packages for Windows, macOS, and Android. Android APK is a debug-signed preview; the AAB is unsigned and requires the publisher's upload key for Google Play. The Android scanner checks only files selected by the user and cannot scan the entire device." --prerelease
+          fi
+          gh release upload "$TAG" dist/WebysAntivirus-android-beta-debug.apk dist/WebysAntivirus-android-beta-unsigned.aab --repo "$GITHUB_REPOSITORY" --clobber
