@@ -1,127 +1,88 @@
+// SPDX-License-Identifier: GPL-2.0-only
 import AppKit
 import SwiftUI
 
-@main
-struct WebysAntivirusMacApp: App {
-    var body: some Scene {
-        WindowGroup {
-            CareView()
-                .frame(minWidth: 520, minHeight: 560)
+@main struct WebysAntivirusMacApp: App {
+    var body: some Scene { WindowGroup { AntivirusView().frame(minWidth: 640, minHeight: 560) } }
+}
+struct Finding: Identifiable { let id = UUID(); let path: String; let signature: String }
+@MainActor final class Scanner: ObservableObject {
+    @Published var folder: URL?
+    @Published var status = "Choose a folder to scan. The first scan downloads ClamAV signatures."
+    @Published var findings: [Finding] = []
+    @Published var busy = false
+    func choose() {
+        let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true
+        p.allowsMultipleSelection = false; p.message = "The selected folder is scanned locally."
+        if p.runModal() == .OK { folder = p.url; status = p.url?.path ?? "Folder selected." }
+    }
+    func scan() {
+        guard !busy else { return }
+        guard let folder else { status = "Choose a folder first."; return }
+        busy = true; findings = []; status = "Updating signatures and scanning locally…"
+        Task.detached(priority: .userInitiated) {
+            do {
+                let result = try Self.performScan(folder)
+                await MainActor.run { self.findings = result.0; self.status = result.1; self.busy = false }
+            } catch {
+                await MainActor.run { self.status = "Scan failed: \(error.localizedDescription)"; self.busy = false }
+            }
         }
-        .windowResizability(.contentSize)
+    }
+    nonisolated private static func performScan(_ folder: URL) throws -> ([Finding], String) {
+        let fm = FileManager.default
+        guard let resources = Bundle.main.resourceURL else { throw NSError(domain: "WebysAntivirus", code: 1, userInfo: [NSLocalizedDescriptionKey: "App resources are missing."]) }
+        let root = resources.appendingPathComponent("clamav")
+        let db = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WebysAntivirus/ClamAV")
+        try fm.createDirectory(at: db, withIntermediateDirectories: true)
+        let conf = db.appendingPathComponent("freshclam.conf")
+        try "DatabaseDirectory \"\(db.path)\"\nDatabaseMirror database.clamav.net\nConnectTimeout 30\nReceiveTimeout 60\nTestDatabases yes\n".write(to: conf, atomically: true, encoding: .utf8)
+        let stamp = db.appendingPathComponent("freshclam.dat")
+        if !fm.fileExists(atPath: stamp.path) || Date().timeIntervalSince((try? stamp.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > 21600 {
+            let update = try run(root.appendingPathComponent("bin/freshclam"), ["--config-file=\(conf.path)"], libs: root)
+            guard update.1 == 0 else { throw NSError(domain: "ClamAV", code: Int(update.1), userInfo: [NSLocalizedDescriptionKey: update.0]) }
+            try Data().write(to: stamp)
+        }
+        let result = try run(root.appendingPathComponent("bin/clamscan"), ["--database=\(db.path)", "--recursive", "--infected", "--stdout", folder.path], libs: root)
+        guard result.1 == 0 || result.1 == 1 else { throw NSError(domain: "ClamAV", code: Int(result.1), userInfo: [NSLocalizedDescriptionKey: result.0]) }
+        let found = result.0.split(whereSeparator: \.isNewline).compactMap { line -> Finding? in
+            guard line.hasSuffix(" FOUND"), let sep = line.range(of: ": ", options: .backwards) else { return nil }
+            return Finding(path: String(line[..<sep.lowerBound]), signature: String(line[sep.upperBound...].dropLast(6)))
+        }
+        let count = result.0.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("Scanned files: ") }).map { $0.dropFirst(15) } ?? "unknown"
+        return (found, "Scan complete · \(count) files · \(found.count) detection(s).")
+    }
+    nonisolated private static func run(_ url: URL, _ args: [String], libs: URL) throws -> (String, Int32) {
+        let p = Process(); let pipe = Pipe(); p.executableURL = url; p.arguments = args
+        p.standardOutput = pipe; p.standardError = pipe
+        var env = ProcessInfo.processInfo.environment
+        env["DYLD_LIBRARY_PATH"] = libs.appendingPathComponent("lib").path
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = libs.appendingPathComponent("lib").path
+        p.environment = env
+        try p.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return (String(decoding: data, as: UTF8.self), p.terminationStatus)
     }
 }
-
-struct CareView: View {
-    private let ink = Color(red: 0.12, green: 0.20, blue: 0.29)
-    private let blue = Color(red: 0.10, green: 0.39, blue: 0.55)
-
+struct AntivirusView: View {
+    @StateObject private var scanner = Scanner()
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("WEBY'S ANTIVIRUS")
-                    .font(.caption.weight(.bold))
-                    .tracking(1.5)
-                    .foregroundStyle(blue)
-                Text("Mac Care")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(ink)
-                Text("Shortcuts to Apple’s built-in maintenance and security tools. You choose what to do in each tool.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 18) {
+            Text("WEBY'S ANTIVIRUS").font(.caption.bold()).foregroundStyle(.tint)
+            Text("Security Center").font(.largeTitle.bold())
+            Text("ClamAV on-demand folder scanner for macOS.").foregroundStyle(.secondary)
+            HStack { Button("Choose folder…") { scanner.choose() }; if let folder = scanner.folder { Text(folder.path).lineLimit(1).foregroundStyle(.secondary) } }
+            HStack {
+                Button("Scan now") { scanner.scan() }.buttonStyle(.borderedProminent).disabled(scanner.busy || scanner.folder == nil)
+                if scanner.busy { ProgressView().controlSize(.small) }
             }
-
-            ToolButton(
-                title: "Check for macOS updates",
-                detail: "Open Software Update to review and install available system updates.",
-                symbol: "arrow.down.circle",
-                action: { openSettings("com.apple.Software-Update") }
-            )
-            ToolButton(
-                title: "Review login items",
-                detail: "Open System Settings so you can inspect apps that start when you sign in.",
-                symbol: "rectangle.stack.badge.person.crop",
-                action: { openSettings("com.apple.LoginItems-Settings.extension") }
-            )
-            ToolButton(
-                title: "Open Activity Monitor",
-                detail: "Review running apps and processes. This app does not stop or remove them.",
-                symbol: "waveform.path.ecg",
-                action: { openApplication("/System/Applications/Utilities/Activity Monitor.app") }
-            )
-            ToolButton(
-                title: "Open Disk Utility",
-                detail: "Use First Aid to check a disk. Review Disk Utility’s prompts before making changes.",
-                symbol: "internaldrive",
-                action: { openApplication("/System/Applications/Utilities/Disk Utility.app") }
-            )
-
-            Divider()
-
-            Label {
-                Text("This beta does not scan for or remove viruses automatically. macOS protections run separately in the background.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "info.circle.fill")
-                    .foregroundStyle(blue)
+            Text(scanner.status).textSelection(.enabled)
+            if !scanner.findings.isEmpty {
+                Text("Detections").font(.headline)
+                List(scanner.findings) { f in VStack(alignment: .leading) { Text(f.signature).bold(); Text(f.path).font(.caption).textSelection(.enabled) } }
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-
-            Spacer(minLength: 0)
-
-            Text("Weby's Websites  •  Opens Apple tools only  •  No background service")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(28)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func openSettings(_ pane: String) {
-        let url = URL(string: "x-apple.systempreferences:\(pane)")!
-        NSWorkspace.shared.open(url)
-    }
-
-    private func openApplication(_ path: String) {
-        let url = URL(fileURLWithPath: path)
-        if !NSWorkspace.shared.open(url) {
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
-        }
-    }
-}
-
-struct ToolButton: View {
-    let title: String
-    let detail: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title2)
-                    .frame(width: 30)
-                    .foregroundStyle(Color(red: 0.10, green: 0.39, blue: 0.55))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Image(systemName: "arrow.up.forward")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(14)
-            .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.black.opacity(0.08)))
-        }
-        .buttonStyle(.plain)
+            Spacer()
+            Text("Files are scanned locally and never uploaded or changed. No real-time monitoring or automatic quarantine. GPL-2.0-only.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(28).background(Color(nsColor: .windowBackgroundColor))
     }
 }
