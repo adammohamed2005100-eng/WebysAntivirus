@@ -23,7 +23,7 @@ internal static class WebysAntivirusApp
         private readonly Panel sidebar;
         private readonly Panel content;
         private Label themeButton;
-        private readonly ScanEngine engine = new ScanEngine();
+        private readonly ScanEngine engine = new ScanEngine(AppContext.BaseDirectory);
         private readonly string preferencePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebysAntivirus", "preferences.txt");
         private bool darkMode;
         private CancellationTokenSource scanCancellation;
@@ -143,7 +143,10 @@ internal static class WebysAntivirusApp
         {
             ClearPage("Security Center", "A simple local security workspace for Weby's Antivirus.");
             Card("Protection status", "Real-time monitoring is not active in this beta. No files are watched in the background.", 30, 110, 455, 135);
-            Card("Detection engine", "Built in C# • Local-only • EICAR test signature only\nThis is an early engine foundation, not a full antivirus database.", 510, 110, 455, 135);
+            string engineStatus = engine.HasSignatures
+                ? "ClamAV engine bundled • signatures updated " + engine.SignaturesUpdatedAt.Value.ToLocalTime().ToString("g") + "\nSignatures come from ClamAV's official update service."
+                : "ClamAV engine bundled • signatures not downloaded yet\nThe first update needs an internet connection.";
+            Card("Detection engine", engineStatus, 510, 110, 455, 135);
             Card("Last scan", lastScan == null ? "No scan has been run yet." : lastScan.FilesScanned + " files scanned • " + lastScan.Findings.Count + " test detection(s) • " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds\n" + lastScanFolder, 30, 270, 455, 125);
             Card("Your files stay on this PC", "The scanner reads selected folders locally. It does not upload file contents or launch Windows security commands.", 510, 270, 455, 125);
             ActionButton("Choose a folder to scan", 30, 430, 230, ChooseScanFolder);
@@ -154,18 +157,20 @@ internal static class WebysAntivirusApp
         private void ShowScan()
         {
             ClearPage("Scan", "Choose a folder. Scanning is read-only and runs inside this app.");
-            Card("What this beta checks", "The built-in signature recognizes the standard EICAR antivirus test pattern. It is not a broad malware detector and can miss real threats.", 30, 105, 920, 100);
+            Card("Local ClamAV scanning", "The bundled ClamAV engine scans files on this PC. Only signature databases are downloaded; scanned files are not uploaded. The first scan needs internet access to fetch signatures.", 30, 105, 920, 100);
             Label folderLabel = new Label { Text = "Selected folder: none", Location = new Point(35, 230), AutoSize = true, Name = "folderLabel" };
             content.Controls.Add(folderLabel);
             ActionButton("Choose folder", 30, 260, 150, ChooseScanFolder);
             Button start = ActionButton("Start scan", 195, 260, 130, delegate { StartScan(folderLabel.Text.Replace("Selected folder: ", "")); });
-            Button cancel = ActionButton("Cancel scan", 340, 260, 130, delegate { scanCancellation?.Cancel(); });
+            Button update = ActionButton("Update signatures", 340, 260, 160, UpdateSignatures);
+            Button cancel = ActionButton("Cancel scan", 515, 260, 130, delegate { scanCancellation?.Cancel(); });
             cancel.Enabled = false;
             start.Name = "startScan";
+            update.Name = "updateSignatures";
             cancel.Name = "cancelScan";
             ProgressBar progress = new ProgressBar { Location = new Point(30, 318), Size = new Size(920, 18), Name = "scanProgress", Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 25, Visible = false };
             content.Controls.Add(progress);
-            Label state = new Label { Text = "Ready", Location = new Point(30, 345), Size = new Size(920, 23), Name = "scanState" };
+            Label state = new Label { Text = engine.HasSignatures ? "Ready • ClamAV signatures are available." : "Ready • Update signatures before the first scan.", Location = new Point(30, 345), Size = new Size(920, 23), Name = "scanState" };
             content.Controls.Add(state);
             ListView results = new ListView { Location = new Point(30, 380), Size = new Size(920, 230), View = View.Details, FullRowSelect = true, GridLines = true, Name = "scanResults" };
             results.Columns.Add("Detection", 360);
@@ -199,41 +204,76 @@ internal static class WebysAntivirusApp
                 return;
             }
             Button start = FindInContent<Button>("startScan");
+            Button updateButton = FindInContent<Button>("updateSignatures");
             Button cancel = FindInContent<Button>("cancelScan");
             ProgressBar progress = FindInContent<ProgressBar>("scanProgress");
             Label state = FindInContent<Label>("scanState");
             ListView results = FindInContent<ListView>("scanResults");
-            if (start == null || cancel == null || progress == null || state == null || results == null) return;
+            if (start == null || updateButton == null || cancel == null || progress == null || state == null || results == null) return;
             scanCancellation = new CancellationTokenSource();
             start.Enabled = false;
+            updateButton.Enabled = false;
             cancel.Enabled = true;
             progress.Visible = true;
             results.Items.Clear();
             state.Text = "Scanning selected folder locally…";
-            IProgress<string> update = new Progress<string>(path => state.Text = "Scanning: " + path);
+            IProgress<string> scanProgressReporter = new Progress<string>(path => state.Text = path);
             try
             {
-                lastScan = await engine.ScanDirectoryAsync(folder, update, scanCancellation.Token);
+                lastScan = await engine.ScanDirectoryAsync(folder, scanProgressReporter, scanCancellation.Token);
                 lastScanFolder = folder;
                 foreach (ScanFinding finding in lastScan.Findings)
                 {
                     ListViewItem item = new ListViewItem(finding.Detection);
                     item.SubItems.Add(finding.Severity);
                     item.SubItems.Add(finding.Path);
-                    item.ToolTipText = "SHA-256: " + finding.Sha256 + "\nThis is the standard EICAR test string, not a live virus.";
+                    item.ToolTipText = "ClamAV signature: " + finding.Detection + "\nFiles are not changed automatically.";
                     results.Items.Add(item);
                 }
-                state.Text = "Finished • " + lastScan.FilesScanned + " files scanned • " + lastScan.FilesSkipped + " skipped • " + lastScan.Findings.Count + " test-pattern finding(s).";
+                state.Text = "Finished • " + lastScan.FilesScanned + " files scanned • " + lastScan.FilesSkipped + " skipped • " + lastScan.Findings.Count + " detection(s).";
+                if (!String.IsNullOrWhiteSpace(lastScan.UpdateWarning)) state.Text = lastScan.UpdateWarning + " " + state.Text;
             }
             catch (OperationCanceledException) { state.Text = "Scan cancelled. No files were changed."; }
             catch (Exception ex) { state.Text = "Scan could not finish: " + ex.Message; }
             finally
             {
                 start.Enabled = true;
+                updateButton.Enabled = true;
                 cancel.Enabled = false;
                 progress.Visible = false;
                 scanCancellation.Dispose();
                 scanCancellation = null;
+            }
+        }
+
+        private async void UpdateSignatures()
+        {
+            Button start = FindInContent<Button>("startScan");
+            Button update = FindInContent<Button>("updateSignatures");
+            Button cancel = FindInContent<Button>("cancelScan");
+            ProgressBar progress = FindInContent<ProgressBar>("scanProgress");
+            Label state = FindInContent<Label>("scanState");
+            if (start == null || update == null || cancel == null || progress == null || state == null) return;
+            start.Enabled = false;
+            update.Enabled = false;
+            cancel.Enabled = false;
+            progress.Visible = true;
+            state.Text = "Preparing signature update…";
+            try
+            {
+                IProgress<string> updateStatus = new Progress<string>(message => state.Text = message);
+                await engine.UpdateDefinitionsAsync(updateStatus, true, CancellationToken.None);
+                state.Text = "ClamAV signatures are up to date • " + engine.SignaturesUpdatedAt?.ToLocalTime().ToString("g");
+            }
+            catch (Exception ex)
+            {
+                state.Text = "Signature update failed: " + ex.Message;
+            }
+            finally
+            {
+                start.Enabled = true;
+                update.Enabled = true;
+                progress.Visible = false;
             }
         }
 
@@ -252,9 +292,9 @@ internal static class WebysAntivirusApp
         {
             ClearPage("Reports", "A transparent summary of scans run in this session.");
             string summary = lastScan == null ? "No report is available yet. Run a scan to create one." :
-                "Folder: " + lastScanFolder + "\nFiles scanned: " + lastScan.FilesScanned + "\nSkipped: " + lastScan.FilesSkipped + "\nEICAR test-pattern findings: " + lastScan.Findings.Count + "\nDuration: " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds";
+                "Folder: " + lastScanFolder + "\nFiles scanned: " + lastScan.FilesScanned + "\nSkipped: " + lastScan.FilesSkipped + "\nClamAV detections: " + lastScan.Findings.Count + "\nSignature database: " + (lastScan.SignaturesUpdatedAt.HasValue ? lastScan.SignaturesUpdatedAt.Value.ToLocalTime().ToString("g") : "not available") + "\nDuration: " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds";
             Card("Latest scan", summary, 30, 110, 920, 190);
-            Card("Coverage note", "The report reflects only this app's built-in EICAR test signature. A clean result does not mean a device is free of malware.", 30, 330, 920, 125);
+            Card("Coverage note", "ClamAV adds broad signature-based detection, but no antivirus finds everything. This beta does not offer real-time monitoring or automatic quarantine.", 30, 330, 920, 125);
             ApplyTheme();
         }
 
