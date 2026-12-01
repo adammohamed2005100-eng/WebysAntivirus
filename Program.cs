@@ -1,262 +1,303 @@
+// SPDX-License-Identifier: GPL-2.0-only
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using WebysAntivirus;
 
-internal static class WebysAntivirus
+internal static class WebysAntivirusApp
 {
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool AllocConsole();
-
     [STAThread]
-    private static void Main(string[] args)
+    private static void Main()
     {
-        if (args.Length > 0 && args[0] == "--run")
-        {
-            RunElevatedAction(args);
-            return;
-        }
-
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new CareForm());
+        Application.Run(new SecurityCenter());
     }
 
-    private static void RunElevatedAction(string[] args)
+    private sealed class SecurityCenter : Form
     {
-        AllocConsole();
-        Console.Title = "Weby's Antivirus - Repair in progress";
-        Console.WriteLine("Weby's Antivirus");
-        Console.WriteLine("This window shows the repair selected by the computer owner.");
-        Console.WriteLine();
+        private readonly Color dark = Color.FromArgb(19, 28, 43);
+        private readonly Panel sidebar;
+        private readonly Panel content;
+        private Label themeButton;
+        private readonly ScanEngine engine = new ScanEngine();
+        private readonly string preferencePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebysAntivirus", "preferences.txt");
+        private bool darkMode;
+        private CancellationTokenSource scanCancellation;
+        private ScanSummary lastScan;
+        private string lastScanFolder = "No scan yet";
+        private Label globalStatus;
 
-        string executable = null;
-        string arguments = null;
-        string label = "Selected repair";
-        string action = args.Length > 1 ? args[1] : "";
-
-        if (action == "defender")
+        public SecurityCenter()
         {
-            executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell\\v1.0\\powershell.exe");
-            arguments = "-NoProfile -Command \"Start-MpScan -ScanType QuickScan\"";
-            label = "Microsoft Defender quick scan";
-        }
-        else if (action == "drive-check" && args.Length > 2 && IsDriveLetter(args[2]))
-        {
-            executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "chkdsk.exe");
-            arguments = args[2] + ":";
-            label = "Read-only drive check for " + args[2] + ":";
-        }
-        else if (action == "drive-repair" && args.Length > 2 && IsDriveLetter(args[2]))
-        {
-            executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "chkdsk.exe");
-            arguments = args[2] + ": /f";
-            label = "File system repair for " + args[2] + ":";
-        }
-        else if (action == "sfc")
-        {
-            executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sfc.exe");
-            arguments = "/scannow";
-            label = "Windows system file repair";
-        }
-        else if (action == "dism")
-        {
-            executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "dism.exe");
-            arguments = "/Online /Cleanup-Image /RestoreHealth";
-            label = "Windows image repair";
-        }
-
-        if (executable == null)
-        {
-            Console.WriteLine("The requested action was not recognized. No changes were made.");
-            Console.WriteLine("Press Enter to close.");
-            Console.ReadLine();
-            return;
-        }
-
-        Console.WriteLine("Action: " + label);
-        Console.WriteLine("Command: " + Path.GetFileName(executable) + " " + arguments);
-        Console.WriteLine("Keep this window open until the operation finishes.");
-        Console.WriteLine();
-
-        try
-        {
-            ProcessStartInfo start = new ProcessStartInfo();
-            start.FileName = executable;
-            start.Arguments = arguments;
-            start.UseShellExecute = false;
-            Process process = Process.Start(start);
-            process.WaitForExit();
-            Console.WriteLine();
-            Console.WriteLine("Finished with exit code " + process.ExitCode + ".");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("Could not complete the action: " + ex.Message);
-        }
-
-        Console.WriteLine("Press Enter to close this window.");
-        Console.ReadLine();
-    }
-
-    private static bool IsDriveLetter(string value)
-    {
-        return value != null && value.Length == 1 && Char.IsLetter(value[0]);
-    }
-
-    private sealed class CareForm : Form
-    {
-        private ComboBox drivePicker;
-        private TextBox status;
-
-        public CareForm()
-        {
-            Text = "Weby's Antivirus";
+            Text = "Weby's Antivirus | Security Center";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(720, 600);
-            MinimumSize = new Size(650, 630);
-            BackColor = Color.FromArgb(246, 248, 251);
+            MinimumSize = new Size(950, 650);
+            Size = new Size(1120, 760);
             Font = new Font("Segoe UI", 10F);
+            darkMode = ReadPreference();
 
-            Label brand = new Label();
-            brand.Text = "WEBY'S ANTIVIRUS";
-            brand.Font = new Font("Segoe UI", 11F, FontStyle.Bold);
-            brand.ForeColor = Color.FromArgb(24, 91, 125);
-            brand.Location = new Point(28, 22);
-            brand.AutoSize = true;
-            Controls.Add(brand);
-
-            Label title = new Label();
-            title.Text = "Computer Care";
-            title.Font = new Font("Segoe UI Semibold", 23F, FontStyle.Bold);
-            title.ForeColor = Color.FromArgb(28, 39, 51);
-            title.Location = new Point(26, 48);
-            title.AutoSize = true;
-            Controls.Add(title);
-
-            Label intro = new Label();
-            intro.Text = "Run a trusted scan or choose a Windows repair. You stay in control.";
-            intro.ForeColor = Color.FromArgb(76, 88, 101);
-            intro.Location = new Point(30, 98);
-            intro.Size = new Size(650, 28);
-            Controls.Add(intro);
-
-            Label driveLabel = new Label();
-            driveLabel.Text = "Drive for disk check or repair:";
-            driveLabel.Location = new Point(30, 142);
-            driveLabel.AutoSize = true;
-            Controls.Add(driveLabel);
-
-            drivePicker = new ComboBox();
-            drivePicker.DropDownStyle = ComboBoxStyle.DropDownList;
-            drivePicker.Location = new Point(240, 138);
-            drivePicker.Width = 180;
-            RefreshDrives();
-            Controls.Add(drivePicker);
-
-            AddAction("Microsoft Defender quick scan", "Uses Microsoft Defender. It may quarantine detected threats according to Windows security settings.", 182, delegate { ConfirmAndLaunch("defender", null, "Start a Microsoft Defender quick scan? Defender may quarantine threats using the current Windows security settings."); });
-            AddAction("Check selected drive (read-only)", "Checks the selected drive for file system errors without requesting a repair.", 254, delegate { ConfirmAndLaunch("drive-check", SelectedDrive(), "Check drive " + SelectedDrive() + ": in read-only mode? No repairs will be requested."); });
-            AddAction("Repair selected drive", "May change file system data. Windows may ask to schedule the repair for the next restart.", 326, delegate { ConfirmAndLaunch("drive-repair", SelectedDrive(), "Repair the file system on drive " + SelectedDrive() + ":? This can change disk data. Back up important files first. Windows may ask to schedule the repair for restart."); });
-            AddAction("Repair Windows system files", "Runs System File Checker to find and repair protected Windows files.", 398, delegate { ConfirmAndLaunch("sfc", null, "Run System File Checker to repair protected Windows files? This changes Windows system files and requires administrator approval."); });
-            AddAction("Repair Windows image", "Runs Microsoft's DISM repair command. It may use Windows Update and can take a while.", 470, delegate { ConfirmAndLaunch("dism", null, "Run the Windows image repair? This changes Windows system components, may use Windows Update, and requires administrator approval."); });
-
-            status = new TextBox();
-            status.Multiline = true;
-            status.ReadOnly = true;
-            status.BorderStyle = BorderStyle.None;
-            status.BackColor = BackColor;
-            status.ForeColor = Color.FromArgb(76, 88, 101);
-            status.Location = new Point(440, 140);
-            status.Size = new Size(240, 70);
-            status.Text = "Repairs start only after you confirm. Windows will show its administrator approval prompt for changes that need it.";
-            Controls.Add(status);
-
-            Label footer = new Label();
-            footer.Text = "Weby's Antivirus  •  Powered by Webys Websites  •  Local tools only";
-            footer.ForeColor = Color.FromArgb(98, 108, 119);
-            footer.Location = new Point(30, 566);
-            footer.AutoSize = true;
-            Controls.Add(footer);
+            sidebar = new Panel { Dock = DockStyle.Left, Width = 220, Padding = new Padding(18, 20, 14, 16) };
+            content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(30, 25, 30, 20), AutoScroll = true };
+            Controls.Add(content);
+            Controls.Add(sidebar);
+            BuildSidebar();
+            ApplyTheme();
+            ShowDashboard();
         }
 
-        private void AddAction(string title, string description, int top, Action action)
+        private void BuildSidebar()
         {
-            Button button = new Button();
-            button.Text = title;
-            button.TextAlign = ContentAlignment.MiddleLeft;
-            button.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-            button.ForeColor = Color.FromArgb(28, 39, 51);
-            button.BackColor = Color.White;
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderColor = Color.FromArgb(216, 224, 231);
-            button.Location = new Point(30, top);
-            button.Size = new Size(390, 34);
-            button.Click += delegate { action(); };
-            Controls.Add(button);
-
-            Label detail = new Label();
-            detail.Text = description;
-            detail.Location = new Point(42, top + 35);
-            detail.Size = new Size(390, 31);
-            detail.Font = new Font("Segoe UI", 8.5F);
-            detail.ForeColor = Color.FromArgb(76, 88, 101);
-            Controls.Add(detail);
+            Label brand = new Label { Text = "WEBY'S\nSECURITY", Font = new Font("Segoe UI", 18F, FontStyle.Bold), AutoSize = true, Location = new Point(18, 20) };
+            sidebar.Controls.Add(brand);
+            Label tagline = new Label { Text = "Computer care suite", Font = new Font("Segoe UI", 9F), AutoSize = true, Location = new Point(20, 76) };
+            sidebar.Controls.Add(tagline);
+            int y = 125;
+            AddNav("Overview", ShowDashboard, ref y);
+            AddNav("Scan", ShowScan, ref y);
+            AddNav("Reports", ShowReports, ref y);
+            AddNav("Quarantine", ShowQuarantine, ref y);
+            AddNav("Protection", ShowProtection, ref y);
+            AddNav("Settings", ShowSettings, ref y);
+            themeButton = new Label { Text = "◐  Switch appearance", AutoSize = false, Height = 38, Width = 185, Location = new Point(15, 535), Cursor = Cursors.Hand, TextAlign = ContentAlignment.MiddleLeft };
+            themeButton.Click += delegate { darkMode = !darkMode; SavePreference(); ApplyTheme(); };
+            sidebar.Controls.Add(themeButton);
+            Label footer = new Label { Text = "LOCAL SCAN ENGINE\nEarly beta • limited detection", AutoSize = false, Height = 48, Width = 185, Location = new Point(17, 590), Font = new Font("Segoe UI", 8.5F) };
+            sidebar.Controls.Add(footer);
         }
 
-        private void RefreshDrives()
+        private void AddNav(string label, Action open, ref int y)
         {
-            drivePicker.Items.Clear();
-            foreach (DriveInfo drive in DriveInfo.GetDrives())
+            Button button = new Button { Text = "   " + label, TextAlign = ContentAlignment.MiddleLeft, FlatStyle = FlatStyle.Flat, Size = new Size(185, 42), Location = new Point(10, y), Cursor = Cursors.Hand };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += delegate { open(); };
+            sidebar.Controls.Add(button);
+            y += 48;
+        }
+
+        private void ApplyTheme()
+        {
+            Color background = darkMode ? Color.FromArgb(24, 34, 50) : Color.FromArgb(245, 248, 251);
+            Color foreground = darkMode ? Color.FromArgb(235, 241, 248) : Color.FromArgb(31, 43, 58);
+            Color sidebarBack = darkMode ? dark : Color.White;
+            BackColor = background;
+            sidebar.BackColor = sidebarBack;
+            content.BackColor = background;
+            foreach (Control c in sidebar.Controls)
             {
-                try
+                c.ForeColor = darkMode ? Color.FromArgb(229, 237, 246) : Color.FromArgb(35, 52, 70);
+                if (c is Button b)
                 {
-                    if (drive.IsReady && drive.Name.Length >= 2)
-                        drivePicker.Items.Add(Char.ToUpperInvariant(drive.Name[0]).ToString());
+                    b.BackColor = sidebarBack;
+                    b.FlatAppearance.MouseOverBackColor = darkMode ? Color.FromArgb(39, 55, 76) : Color.FromArgb(233, 242, 248);
                 }
-                catch { }
             }
-            if (drivePicker.Items.Count > 0) drivePicker.SelectedIndex = 0;
+            themeButton.Text = darkMode ? "☀  Switch to light mode" : "◐  Switch to dark mode";
+            if (globalStatus != null) globalStatus.ForeColor = darkMode ? Color.FromArgb(181, 197, 216) : Color.FromArgb(83, 99, 116);
+            foreach (Control c in content.Controls) ThemeControl(c, foreground, background);
         }
 
-        private string SelectedDrive()
+        private void ThemeControl(Control control, Color foreground, Color background)
         {
-            return drivePicker.SelectedItem == null ? "C" : drivePicker.SelectedItem.ToString();
+            if (control.Tag as string == "card") control.BackColor = darkMode ? Color.FromArgb(34, 47, 66) : Color.White;
+            else if (control is Label) control.BackColor = Color.Transparent;
+            else if (control is TextBox || control is ListView || control is ProgressBar) { }
+            else control.BackColor = background;
+            if (!(control is Button)) control.ForeColor = foreground;
+            foreach (Control child in control.Controls) ThemeControl(child, foreground, background);
         }
 
-        private void ConfirmAndLaunch(string action, string drive, string question)
+        private void ClearPage(string title, string subtitle)
         {
-            if ((action == "drive-check" || action == "drive-repair") && drivePicker.SelectedItem == null)
+            content.Controls.Clear();
+            Label heading = new Label { Text = title, Font = new Font("Segoe UI", 25F, FontStyle.Bold), AutoSize = true, Location = new Point(30, 20) };
+            Label sub = new Label { Text = subtitle, Font = new Font("Segoe UI", 10F), AutoSize = true, Location = new Point(32, 66) };
+            content.Controls.Add(heading);
+            content.Controls.Add(sub);
+            globalStatus = sub;
+        }
+
+        private Panel Card(string title, string body, int x, int y, int width, int height)
+        {
+            Panel panel = new Panel { Location = new Point(x, y), Size = new Size(width, height), Padding = new Padding(18), Tag = "card" };
+            Label head = new Label { Text = title, Font = new Font("Segoe UI", 13F, FontStyle.Bold), AutoSize = true, Location = new Point(18, 15) };
+            Label text = new Label { Text = body, AutoSize = false, Location = new Point(18, 47), Size = new Size(width - 36, height - 58), Font = new Font("Segoe UI", 9.5F) };
+            panel.Controls.Add(head);
+            panel.Controls.Add(text);
+            content.Controls.Add(panel);
+            return panel;
+        }
+
+        private Button ActionButton(string label, int x, int y, int width, Action action)
+        {
+            Button button = new Button { Text = label, Location = new Point(x, y), Size = new Size(width, 42), FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
+            button.Click += delegate { action(); };
+            content.Controls.Add(button);
+            return button;
+        }
+
+        private void ShowDashboard()
+        {
+            ClearPage("Security Center", "A simple local security workspace for Weby's Antivirus.");
+            Card("Protection status", "Real-time monitoring is not active in this beta. No files are watched in the background.", 30, 110, 455, 135);
+            Card("Detection engine", "Built in C# • Local-only • EICAR test signature only\nThis is an early engine foundation, not a full antivirus database.", 510, 110, 455, 135);
+            Card("Last scan", lastScan == null ? "No scan has been run yet." : lastScan.FilesScanned + " files scanned • " + lastScan.Findings.Count + " test detection(s) • " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds\n" + lastScanFolder, 30, 270, 455, 125);
+            Card("Your files stay on this PC", "The scanner reads selected folders locally. It does not upload file contents or launch Windows security commands.", 510, 270, 455, 125);
+            ActionButton("Choose a folder to scan", 30, 430, 230, ChooseScanFolder);
+            ActionButton("Open scan workspace", 275, 430, 210, ShowScan);
+            ApplyTheme();
+        }
+
+        private void ShowScan()
+        {
+            ClearPage("Scan", "Choose a folder. Scanning is read-only and runs inside this app.");
+            Card("What this beta checks", "The built-in signature recognizes the standard EICAR antivirus test pattern. It is not a broad malware detector and can miss real threats.", 30, 105, 920, 100);
+            Label folderLabel = new Label { Text = "Selected folder: none", Location = new Point(35, 230), AutoSize = true, Name = "folderLabel" };
+            content.Controls.Add(folderLabel);
+            ActionButton("Choose folder", 30, 260, 150, ChooseScanFolder);
+            Button start = ActionButton("Start scan", 195, 260, 130, delegate { StartScan(folderLabel.Text.Replace("Selected folder: ", "")); });
+            Button cancel = ActionButton("Cancel scan", 340, 260, 130, delegate { scanCancellation?.Cancel(); });
+            cancel.Enabled = false;
+            start.Name = "startScan";
+            cancel.Name = "cancelScan";
+            ProgressBar progress = new ProgressBar { Location = new Point(30, 318), Size = new Size(920, 18), Name = "scanProgress", Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 25, Visible = false };
+            content.Controls.Add(progress);
+            Label state = new Label { Text = "Ready", Location = new Point(30, 345), Size = new Size(920, 23), Name = "scanState" };
+            content.Controls.Add(state);
+            ListView results = new ListView { Location = new Point(30, 380), Size = new Size(920, 230), View = View.Details, FullRowSelect = true, GridLines = true, Name = "scanResults" };
+            results.Columns.Add("Detection", 360);
+            results.Columns.Add("Severity", 120);
+            results.Columns.Add("File", 420);
+            content.Controls.Add(results);
+            ApplyTheme();
+        }
+
+        private void ChooseScanFolder()
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a folder to scan locally", ShowNewFolderButton = false })
             {
-                MessageBox.Show(this, "No ready drive is available. Connect a drive and reopen the app.", "No drive selected", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                Label folder = FindInContent<Label>("folderLabel");
+                if (folder != null) folder.Text = "Selected folder: " + dialog.SelectedPath;
+                else
+                {
+                    ShowScan();
+                    folder = FindInContent<Label>("folderLabel");
+                    if (folder != null) folder.Text = "Selected folder: " + dialog.SelectedPath;
+                }
+            }
+        }
+
+        private async void StartScan(string folder)
+        {
+            if (String.IsNullOrWhiteSpace(folder) || folder == "none" || !Directory.Exists(folder))
+            {
+                MessageBox.Show(this, "Choose a folder that exists before starting a scan.", "Choose a folder", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-
-            DialogResult answer = MessageBox.Show(this, question, "Confirm computer repair", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (answer != DialogResult.Yes) return;
-
+            Button start = FindInContent<Button>("startScan");
+            Button cancel = FindInContent<Button>("cancelScan");
+            ProgressBar progress = FindInContent<ProgressBar>("scanProgress");
+            Label state = FindInContent<Label>("scanState");
+            ListView results = FindInContent<ListView>("scanResults");
+            if (start == null || cancel == null || progress == null || state == null || results == null) return;
+            scanCancellation = new CancellationTokenSource();
+            start.Enabled = false;
+            cancel.Enabled = true;
+            progress.Visible = true;
+            results.Items.Clear();
+            state.Text = "Scanning selected folder locally…";
+            IProgress<string> update = new Progress<string>(path => state.Text = "Scanning: " + path);
             try
             {
-                ProcessStartInfo start = new ProcessStartInfo();
-                start.FileName = Application.ExecutablePath;
-                start.Arguments = "--run " + action + (drive == null ? "" : " " + drive);
-                start.UseShellExecute = true;
-                start.Verb = "runas";
-                Process.Start(start);
-                status.Text = "Windows opened a separate repair window. Follow its progress and keep the window open until it finishes.";
+                lastScan = await engine.ScanDirectoryAsync(folder, update, scanCancellation.Token);
+                lastScanFolder = folder;
+                foreach (ScanFinding finding in lastScan.Findings)
+                {
+                    ListViewItem item = new ListViewItem(finding.Detection);
+                    item.SubItems.Add(finding.Severity);
+                    item.SubItems.Add(finding.Path);
+                    item.ToolTipText = "SHA-256: " + finding.Sha256 + "\nThis is the standard EICAR test string, not a live virus.";
+                    results.Items.Add(item);
+                }
+                state.Text = "Finished • " + lastScan.FilesScanned + " files scanned • " + lastScan.FilesSkipped + " skipped • " + lastScan.Findings.Count + " test-pattern finding(s).";
             }
-            catch (System.ComponentModel.Win32Exception ex)
+            catch (OperationCanceledException) { state.Text = "Scan cancelled. No files were changed."; }
+            catch (Exception ex) { state.Text = "Scan could not finish: " + ex.Message; }
+            finally
             {
-                if (ex.NativeErrorCode == 1223)
-                    status.Text = "Administrator approval was declined. No repair was started.";
-                else
-                    status.Text = "Windows could not start that repair. No change was made by this app.";
+                start.Enabled = true;
+                cancel.Enabled = false;
+                progress.Visible = false;
+                scanCancellation.Dispose();
+                scanCancellation = null;
             }
-            catch (Exception)
+        }
+
+        private T FindInContent<T>(string name) where T : Control
+        {
+            foreach (Control c in content.Controls)
             {
-                status.Text = "Windows could not start that repair. No change was made by this app.";
+                if (c.Name == name && c is T match) return match;
+                foreach (Control child in c.Controls)
+                    if (child.Name == name && child is T nested) return nested;
             }
+            return null;
+        }
+
+        private void ShowReports()
+        {
+            ClearPage("Reports", "A transparent summary of scans run in this session.");
+            string summary = lastScan == null ? "No report is available yet. Run a scan to create one." :
+                "Folder: " + lastScanFolder + "\nFiles scanned: " + lastScan.FilesScanned + "\nSkipped: " + lastScan.FilesSkipped + "\nEICAR test-pattern findings: " + lastScan.Findings.Count + "\nDuration: " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds";
+            Card("Latest scan", summary, 30, 110, 920, 190);
+            Card("Coverage note", "The report reflects only this app's built-in EICAR test signature. A clean result does not mean a device is free of malware.", 30, 330, 920, 125);
+            ApplyTheme();
+        }
+
+        private void ShowQuarantine()
+        {
+            ClearPage("Quarantine", "Manage isolated items in a future release.");
+            Card("No files have been quarantined", "This beta is scan-only. It never deletes, moves, repairs, or changes scanned files. Review any result and use a trusted security product for threat removal.", 30, 110, 920, 150);
+            ApplyTheme();
+        }
+
+        private void ShowProtection()
+        {
+            ClearPage("Protection", "Background shields and scheduled scans are not part of this beta.");
+            Card("On-demand scan", "Available now. You select a folder and start the local read-only scan.", 30, 110, 445, 130);
+            Card("Real-time file shield", "Not implemented. The app does not monitor file activity or start with Windows.", 500, 110, 450, 130);
+            Card("Web and network protection", "Not implemented. This app does not filter web traffic or change network settings.", 30, 270, 445, 130);
+            Card("Automatic remediation", "Not implemented. Files are never changed automatically by this beta.", 500, 270, 450, 130);
+            ApplyTheme();
+        }
+
+        private void ShowSettings()
+        {
+            ClearPage("Settings", "Privacy and appearance settings for this beta.");
+            Card("Privacy", "Scanning stays on this device. File contents are not uploaded. This beta does not download signature updates.", 30, 110, 920, 130);
+            Card("Appearance", darkMode ? "Dark mode is active. Use the switch at the bottom of the navigation panel to change to light mode." : "Light mode is active. Use the switch at the bottom of the navigation panel to change to dark mode.", 30, 270, 920, 100);
+            ApplyTheme();
+        }
+
+        private bool ReadPreference()
+        {
+            try { return File.Exists(preferencePath) && File.ReadAllText(preferencePath).Trim() == "dark"; }
+            catch { return false; }
+        }
+
+        private void SavePreference()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(preferencePath));
+                File.WriteAllText(preferencePath, darkMode ? "dark" : "light");
+            }
+            catch { }
         }
     }
 }
+
