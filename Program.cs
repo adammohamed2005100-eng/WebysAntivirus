@@ -65,7 +65,7 @@ internal static class WebysAntivirusApp
             themeButton = new Label { Text = "◐  Switch appearance", AutoSize = false, Height = 38, Width = 185, Location = new Point(15, 535), Cursor = Cursors.Hand, TextAlign = ContentAlignment.MiddleLeft };
             themeButton.Click += delegate { darkMode = !darkMode; SavePreference(); ApplyTheme(); };
             sidebar.Controls.Add(themeButton);
-            Label footer = new Label { Text = "LOCAL SCAN ENGINE\nEarly beta • limited detection", AutoSize = false, Height = 48, Width = 185, Location = new Point(17, 590), Font = new Font("Segoe UI", 8.5F) };
+            Label footer = new Label { Text = "CLAMAV SCANNER\nOn-demand • local scan", AutoSize = false, Height = 48, Width = 185, Location = new Point(17, 590), Font = new Font("Segoe UI", 8.5F) };
             sidebar.Controls.Add(footer);
         }
 
@@ -142,7 +142,7 @@ internal static class WebysAntivirusApp
         private void ShowDashboard()
         {
             ClearPage("Security Center", "A simple local security workspace for Weby's Antivirus.");
-            Card("Protection status", "Real-time monitoring is not active in this beta. No files are watched in the background.", 30, 110, 455, 135);
+            Card("Protection status", "Real-time monitoring is not included. Only folders you select are scanned.", 30, 110, 455, 135);
             string engineStatus = engine.HasSignatures
                 ? "ClamAV engine bundled • signatures updated " + engine.SignaturesUpdatedAt.Value.ToLocalTime().ToString("g") + "\nSignatures come from ClamAV's official update service."
                 : "ClamAV engine bundled • signatures not downloaded yet\nThe first update needs an internet connection.";
@@ -294,31 +294,31 @@ internal static class WebysAntivirusApp
             string summary = lastScan == null ? "No report is available yet. Run a scan to create one." :
                 "Folder: " + lastScanFolder + "\nFiles scanned: " + lastScan.FilesScanned + "\nSkipped: " + lastScan.FilesSkipped + "\nClamAV detections: " + lastScan.Findings.Count + "\nSignature database: " + (lastScan.SignaturesUpdatedAt.HasValue ? lastScan.SignaturesUpdatedAt.Value.ToLocalTime().ToString("g") : "not available") + "\nDuration: " + lastScan.Duration.TotalSeconds.ToString("0.0") + " seconds";
             Card("Latest scan", summary, 30, 110, 920, 190);
-            Card("Coverage note", "ClamAV adds broad signature-based detection, but no antivirus finds everything. This beta does not offer real-time monitoring or automatic quarantine.", 30, 330, 920, 125);
+            Card("Coverage note", "ClamAV provides signature-based detection, but no antivirus finds everything. This app does not offer real-time monitoring or automatic quarantine.", 30, 330, 920, 125);
             ApplyTheme();
         }
 
         private void ShowQuarantine()
         {
             ClearPage("Quarantine", "Manage isolated items in a future release.");
-            Card("No files have been quarantined", "This beta is scan-only. It never deletes, moves, repairs, or changes scanned files. Review any result and use a trusted security product for threat removal.", 30, 110, 920, 150);
+            Card("No files have been quarantined", "This release is scan-only. It never deletes, moves, repairs, or changes scanned files. Review any result and use a trusted security product for threat removal.", 30, 110, 920, 150);
             ApplyTheme();
         }
 
         private void ShowProtection()
         {
-            ClearPage("Protection", "Background shields and scheduled scans are not part of this beta.");
+            ClearPage("Protection", "Background shields and scheduled scans are not included in this release.");
             Card("On-demand scan", "Available now. You select a folder and start the local read-only scan.", 30, 110, 445, 130);
             Card("Real-time file shield", "Not implemented. The app does not monitor file activity or start with Windows.", 500, 110, 450, 130);
             Card("Web and network protection", "Not implemented. This app does not filter web traffic or change network settings.", 30, 270, 445, 130);
-            Card("Automatic remediation", "Not implemented. Files are never changed automatically by this beta.", 500, 270, 450, 130);
+            Card("Automatic remediation", "Not included. Files are never changed automatically by this app.", 500, 270, 450, 130);
             ApplyTheme();
         }
 
         private void ShowSettings()
         {
-            ClearPage("Settings", "Privacy and appearance settings for this beta.");
-            Card("Privacy", "Scanning stays on this device. File contents are not uploaded. This beta does not download signature updates.", 30, 110, 920, 130);
+            ClearPage("Settings", "Privacy and appearance settings.");
+            Card("Privacy", "Scanning stays on this device. File contents are not uploaded. ClamAV signatures are downloaded from the official update network.", 30, 110, 920, 130);
             Card("Appearance", darkMode ? "Dark mode is active. Use the switch at the bottom of the navigation panel to change to light mode." : "Light mode is active. Use the switch at the bottom of the navigation panel to change to dark mode.", 30, 270, 920, 100);
             ApplyTheme();
         }
