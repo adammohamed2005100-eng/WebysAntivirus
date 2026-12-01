@@ -1,18 +1,11 @@
 # Third-party notices
 
-## ClamAV
+## ClamAV 1.5.5
 
-This project bundles the official ClamAV 1.5.5 Windows distribution for the
-matching processor architecture. ClamAV is provided by Cisco Talos and its
-contributors under GPL-2.0-only, with the OpenSSL linking exception stated in
-the upstream license. Preserve the license and notice files included with the
-bundled ClamAV distribution.
+This project bundles official ClamAV 1.5.5 distributions for Windows and macOS. ClamAV is provided by Cisco Talos and contributors under GPL-2.0-only, with the OpenSSL linking exception stated upstream. Preserve the upstream license and notice files included with the distribution.
 
-- Source code: <https://github.com/Cisco-Talos/clamav/tree/clamav-1.5.5>
-- Release binaries: <https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5>
-- License: <https://github.com/Cisco-Talos/clamav/blob/clamav-1.5.5/COPYING.txt>
+- Source: https://github.com/Cisco-Talos/clamav/tree/clamav-1.5.5
+- Release binaries: https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5
+- License: https://github.com/Cisco-Talos/clamav/blob/clamav-1.5.5/COPYING.txt
 
-ClamAV signature databases are downloaded at runtime through FreshClam from
-ClamAV's official database distribution network. Weby's Antivirus does not
-upload scanned files.
-
+Signatures are downloaded through FreshClam from the official database network. Scanned files are not uploaded.
