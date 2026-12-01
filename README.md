@@ -1,53 +1,35 @@
-# Weby's Antivirus beta
+# Weby's Antivirus for Windows
 
-This repo contains visible, user-controlled computer-care utilities. The Android
-beta includes an original local file scanning engine. None of these beta tools
-can promise to find or fix every malware infection or computer problem.
+This project is open source under GPL-2.0-only; see [`LICENSE`](LICENSE). The
+source code is public so recipients can read, share, and modify it under that
+license. ClamAV is not integrated yet.
 
-## Windows downloads
+An early Windows security-center prototype with a built-in, local, read-only file scanner and light/dark appearance. It does not launch Microsoft Defender, PowerShell, CHKDSK, SFC, DISM, or any other external repair utility.
 
-The Windows beta includes three self-contained EXE files:
+## Current engine scope
 
-| File | Intended Windows devices |
-| --- | --- |
-| `WebysAntivirus-win-arm64.exe` | ARM64 Windows PCs, including Snapdragon devices |
-| `WebysAntivirus-win-x86.exe` | 32-bit Windows PCs |
-| `WebysAntivirus-win-x64.exe` | 64-bit Intel or AMD Windows PCs |
+- Scans a folder chosen by the user, recursively.
+- Streams file contents in small blocks and calculates SHA-256 for detected items.
+- Detects the standard EICAR antivirus test pattern only.
+- Skips unreadable files and directory links; supports cancellation.
+- Does not modify, delete, move, quarantine, or upload files.
+- Does not run in the background, monitor the filesystem, inspect archives, or download threat signatures.
 
-The current Windows helper uses Microsoft Defender and built-in Windows repair
-tools after the user confirms each action. Drive repair can change file-system
-data; back up important files first.
+This is an engine foundation, not a complete antivirus product. A clean scan does not establish that a computer is malware-free. Do not market this beta as providing comprehensive virus detection, automatic cleanup, or real-time protection.
 
-## macOS download
+## Security-center areas
 
-`WebysAntivirus-macOS-universal-beta.pkg` installs a universal app for macOS 13+
-on Apple Silicon and Intel Macs. This current Mac helper opens Apple's system
-maintenance tools; it does not include its own virus scanner yet.
+The interface has Overview, Scan, Reports, Quarantine, Protection, and Settings sections. Sections clearly mark features that are not implemented yet. Theme preference is stored locally in the current user's application data.
 
-The Mac package is unsigned and not notarized because no Apple Developer ID
-signing credentials were provided. macOS may show a security warning when it is
-opened. Apple recommends a Developer ID installer signature for independent
-distribution.
+## Windows builds
 
-## Android beta
+The project targets .NET 8 for Windows. Build an architecture with the .NET SDK:
 
-`WebysAntivirus-android-beta-debug.apk` is a debug-signed preview for direct
-device installation. `WebysAntivirus-android-beta-unsigned.aab` is the Android
-App Bundle format used for new Google Play listings, but it is unsigned and
-cannot be uploaded to Play until the publisher signs it with their upload key.
+```powershell
+dotnet publish .\WebysAntivirus.csproj -c Release -r win-arm64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-arm64
+```
 
-The original local scanner checks one file selected by the user, up to 25 MB,
-for the harmless EICAR test signature and a small set of suspicious script
-patterns. It uses no built-in antivirus engine, sends no file data over the
-network, and does not scan all apps or storage. A warning is not proof of
-malware; a clean result is not proof of safety.
+Use `win-x86` or `win-x64` for 32-bit or x64 Windows. ARM64 is for Windows on ARM devices such as Snapdragon PCs.
 
-## Build workflows
-
-- Windows packages: `.github/workflows/windows-release.yml`
-- macOS installer: `.github/workflows/macos-package.yml`
-- Android APK and AAB: `.github/workflows/android-package.yml`
-
-Android builds target API 36. The Android workflow can attach its APK and AAB to
-an existing beta release. A new personal Play Console account must complete
-Google's required closed test before it can publish to production.
