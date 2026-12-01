@@ -2,7 +2,8 @@
 
 This project is open source under GPL-2.0-only; see [`LICENSE`](LICENSE). The
 source code is public so recipients can read, share, and modify it under that
-license. ClamAV is not integrated yet.
+license. The Windows packages bundle ClamAV and use its official FreshClam service
+for signature updates.
 
 An open-source Windows security-center prototype with bundled ClamAV scanning, signature updates, reports, and light/dark appearance. Scanned files stay on the computer; only ClamAV signature databases are downloaded. It does not launch Microsoft Defender, PowerShell, CHKDSK, SFC, or DISM.
 
