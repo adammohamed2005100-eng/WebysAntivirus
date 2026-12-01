@@ -1,4 +1,4 @@
-name: Build Windows packages
+name: Build Windows ClamAV packages
 
 on:
   push:
@@ -16,12 +16,22 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.rid }}
+    name: Build ${{ matrix.rid }} with ClamAV
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        rid: [win-arm64, win-x86, win-x64]
+        include:
+          - rid: win-arm64
+            clamav_arch: win.arm64
+            clamav_sha256: e930d55a682128f44d0330b847503323c2174bebee1a18caf394a163d86c9003
+          - rid: win-x86
+            clamav_arch: win.win32
+            clamav_sha256: b88c0ca93a6d69b0a48bf52d07687fb62b4ddad400ab48aba6f4d220e7104669
+          - rid: win-x64
+            clamav_arch: win.x64
+            clamav_sha256: 90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -31,24 +41,56 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Publish self-contained EXE
+      - name: Publish self-contained app
         shell: pwsh
         run: |
           dotnet publish .\WebysAntivirus.csproj -c Release -r ${{ matrix.rid }} --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=None -p:DebugSymbols=false -o .\publish\${{ matrix.rid }}
-          Move-Item .\publish\${{ matrix.rid }}\WebysAntivirus.exe .\publish\WebysAntivirus-${{ matrix.rid }}.exe
+
+      - name: Download and verify official ClamAV bundle
+        shell: pwsh
+        run: |
+          $version = '1.5.5'
+          $asset = "clamav-$version.${{ matrix.clamav_arch }}.zip"
+          $uri = "https://github.com/Cisco-Talos/clamav/releases/download/clamav-$version/$asset"
+          $archive = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -ne '${{ matrix.clamav_sha256 }}') { throw "ClamAV archive SHA-256 mismatch: $actual" }
+          $extracted = Join-Path $env:RUNNER_TEMP "clamav-${{ matrix.rid }}"
+          Expand-Archive -LiteralPath $archive -DestinationPath $extracted -Force
+          foreach ($required in @('clamscan.exe', 'freshclam.exe')) {
+            if (-not (Get-ChildItem -LiteralPath $extracted -Filter $required -Recurse -File | Select-Object -First 1)) {
+              throw "Official ClamAV archive is missing $required"
+            }
+          }
+          $destination = Join-Path (Resolve-Path ".\publish\${{ matrix.rid }}") 'clamav'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item -Path (Join-Path $extracted '*') -Destination $destination -Recurse -Force
+          Get-ChildItem -LiteralPath $destination -Filter 'clamscan.exe' -Recurse -File | Select-Object -First 1 | Out-Null
+          Get-ChildItem -LiteralPath $destination -Filter 'freshclam.exe' -Recurse -File | Select-Object -First 1 | Out-Null
+
+      - name: Create complete Windows ZIP
+        shell: pwsh
+        run: |
+          $package = ".\publish\WebysAntivirus-${{ matrix.rid }}.zip"
+          Compress-Archive -Path ".\publish\${{ matrix.rid }}\*" -DestinationPath $package -CompressionLevel Fastest
+          $hash = (Get-FileHash -Algorithm SHA256 $package).Hash.ToLowerInvariant()
+          "$hash  WebysAntivirus-${{ matrix.rid }}.zip" | Set-Content "$package.sha256"
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
           name: WebysAntivirus-${{ matrix.rid }}
-          path: .\publish\WebysAntivirus-${{ matrix.rid }}.exe
+          path: |
+            .\publish\WebysAntivirus-${{ matrix.rid }}.zip
+            .\publish\WebysAntivirus-${{ matrix.rid }}.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
   release:
-    name: Attach installers to GitHub Release
+    name: Attach packages to GitHub Release
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: build
     runs-on: windows-latest
@@ -62,19 +104,20 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release
+      - name: Publish complete Windows release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = Get-ChildItem .\release-assets\WebysAntivirus-*.exe | ForEach-Object { $_.FullName }
-          if ($assets.Count -ne 3) { throw "Expected three Windows packages; found $($assets.Count)." }
+          $assets = Get-ChildItem .\release-assets\WebysAntivirus-win-*.zip, .\release-assets\WebysAntivirus-win-*.zip.sha256 | ForEach-Object { $_.FullName }
+          $packages = @($assets | Where-Object { $_ -like '*.zip' })
+          if ($packages.Count -ne 3) { throw "Expected three complete Windows ZIP packages; found $($packages.Count)." }
           $tag = "${{ inputs.release_tag }}"
           if (-not $tag) { $tag = $env:GITHUB_REF_NAME }
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $assets --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $tag $assets --repo $env:GITHUB_REPOSITORY --title "Weby's Antivirus Beta $tag" --notes "Beta Windows packages built by GitHub Actions." --prerelease --verify-tag
+            gh release create $tag $assets --repo $env:GITHUB_REPOSITORY --title "Weby's Antivirus $tag" --notes "On-demand local scanner with bundled ClamAV 1.5.5. The app downloads ClamAV signature databases only; it does not upload scanned files. This release does not provide real-time monitoring or automatic quarantine, and no antivirus can guarantee detection of every threat. GPL-2.0-only; source is available in this repository." --verify-tag
           }
 
