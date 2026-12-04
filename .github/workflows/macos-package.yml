@@ -29,7 +29,7 @@ jobs:
           app=build/WebysAntivirus.app
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/stage/Applications
           swiftc -parse-as-library -target arm64-apple-macos13.0 -framework SwiftUI -framework AppKit -framework Security macos/WebysAntivirusMac.swift macos/PasswordVault.swift macos/PasswordManagerView.swift -o build/arm64
-          swiftc -parse-as-library -target x86_64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/x86_64
+          swiftc -parse-as-library -target x86_64-apple-macos13.0 -framework SwiftUI -framework AppKit -framework Security macos/WebysAntivirusMac.swift macos/PasswordVault.swift macos/PasswordManagerView.swift -o build/x86_64
           lipo -create build/arm64 build/x86_64 -output "$app/Contents/MacOS/WebysAntivirus"
           cp -R /usr/local/clamav "$app/Contents/Resources/clamav"
           cp LICENSE README.md THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
