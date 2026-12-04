@@ -1,0 +1,157 @@
+name: Build Microsoft Store MSIX packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_identity_name:
+        description: Exact Identity Name from Partner Center > Product identity
+        required: true
+        type: string
+      publisher:
+        description: Exact Publisher value from Partner Center > Product identity (usually starts with CN=)
+        required: true
+        type: string
+      publisher_display_name:
+        description: Exact Publisher display name from Partner Center > Product identity
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Store package (${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-arm64
+            arch: arm64
+            clamav_arch: win.arm64
+            clamav_sha256: e930d55a682128f44d0330b847503323c2174bebee1a18caf394a163d86c9003
+          - rid: win-x86
+            arch: x86
+            clamav_arch: win.win32
+            clamav_sha256: b88c0ca93a6d69b0a48bf52d07687fb62b4ddad400ab48aba6f4d220e7104669
+          - rid: win-x64
+            arch: x64
+            clamav_arch: win.x64
+            clamav_sha256: 90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Set up Python for package artwork
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Validate Partner Center identity
+        shell: pwsh
+        env:
+          PACKAGE_IDENTITY_NAME: ${{ inputs.package_identity_name }}
+          PUBLISHER: ${{ inputs.publisher }}
+          PUBLISHER_DISPLAY_NAME: ${{ inputs.publisher_display_name }}
+        run: |
+          if ($env:PACKAGE_IDENTITY_NAME -notmatch '^[A-Za-z0-9.-]{3,50}$') { throw "Package identity name must match the exact Partner Center value and use only letters, digits, dots, or hyphens." }
+          if ([string]::IsNullOrWhiteSpace($env:PUBLISHER) -or [string]::IsNullOrWhiteSpace($env:PUBLISHER_DISPLAY_NAME)) { throw "Publisher and publisher display name are required." }
+          if ($env:PUBLISHER -notmatch '^CN=') { throw "Publisher must be copied exactly from Partner Center and should begin with CN=." }
+
+      - name: Publish self-contained desktop app
+        shell: pwsh
+        run: |
+          dotnet publish .\WebysAntivirus.csproj -c Release -r ${{ matrix.rid }} --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false -o .\publish\${{ matrix.rid }}
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed." }
+
+      - name: Download and verify official ClamAV bundle
+        shell: pwsh
+        run: |
+          $version = '1.5.5'
+          $asset = "clamav-$version.${{ matrix.clamav_arch }}.zip"
+          $uri = "https://github.com/Cisco-Talos/clamav/releases/download/clamav-$version/$asset"
+          $archive = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -ne '${{ matrix.clamav_sha256 }}') { throw "ClamAV archive SHA-256 mismatch: $actual" }
+          $extracted = Join-Path $env:RUNNER_TEMP "clamav-${{ matrix.rid }}"
+          Expand-Archive -LiteralPath $archive -DestinationPath $extracted -Force
+          foreach ($required in @('clamscan.exe', 'freshclam.exe')) {
+            if (-not (Get-ChildItem -LiteralPath $extracted -Filter $required -Recurse -File | Select-Object -First 1)) { throw "Official ClamAV archive is missing $required" }
+          }
+          $destination = Join-Path (Resolve-Path ".\publish\${{ matrix.rid }}") 'clamav'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item -Path (Join-Path $extracted '*') -Destination $destination -Recurse -Force
+
+      - name: Assemble unsigned Store upload MSIX
+        shell: pwsh
+        env:
+          PACKAGE_IDENTITY_NAME: ${{ inputs.package_identity_name }}
+          PUBLISHER: ${{ inputs.publisher }}
+          PUBLISHER_DISPLAY_NAME: ${{ inputs.publisher_display_name }}
+        run: |
+          $version = (Get-Content -Raw .\.release-version).Trim() -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected a release version in MAJOR.MINOR.PATCH form." }
+          $packageVersion = "$version.0"
+          $root = (Resolve-Path ".\publish\${{ matrix.rid }}").Path
+          New-Item -ItemType Directory -Path (Join-Path $root 'Assets') -Force | Out-Null
+          python scripts\create_store_assets.py
+          Copy-Item store-assets\*.png (Join-Path $root 'Assets')
+          Copy-Item LICENSE, README.md, THIRD-PARTY-NOTICES.md -Destination $root
+          $name = [System.Security.SecurityElement]::Escape($env:PACKAGE_IDENTITY_NAME)
+          $publisher = [System.Security.SecurityElement]::Escape($env:PUBLISHER)
+          $publisherDisplay = [System.Security.SecurityElement]::Escape($env:PUBLISHER_DISPLAY_NAME)
+          $displayName = [System.Security.SecurityElement]::Escape("Weby's Antivirus")
+          $description = [System.Security.SecurityElement]::Escape("On-demand local ClamAV scanner. Select folders to scan; files are not uploaded.")
+          $manifest = @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap rescap">
+            <Identity Name="$name" Publisher="$publisher" Version="$packageVersion" ProcessorArchitecture="${{ matrix.arch }}" />
+            <Properties>
+              <DisplayName>$displayName</DisplayName>
+              <PublisherDisplayName>$publisherDisplay</PublisherDisplayName>
+              <Logo>Assets\StoreLogo.png</Logo>
+            </Properties>
+            <Dependencies>
+              <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+            </Dependencies>
+            <Resources><Resource Language="en-us" /></Resources>
+            <Applications>
+              <Application Id="WebysAntivirus" Executable="WebysAntivirus.exe" EntryPoint="Windows.FullTrustApplication">
+                <uap:VisualElements DisplayName="$displayName" Description="$description" BackgroundColor="#1669B8" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+              </Application>
+            </Applications>
+            <Capabilities>
+              <uap:Capability Name="internetClient" />
+              <rescap:Capability Name="runFullTrust" />
+            </Capabilities>
+          </Package>
+          "@
+          Set-Content -LiteralPath (Join-Path $root 'AppxManifest.xml') -Value $manifest -Encoding utf8
+          $sdkBin = Join-Path $env:ProgramFiles(x86) 'Windows Kits\10\bin'
+          $makeAppx = Get-ChildItem -LiteralPath $sdkBin -Filter MakeAppx.exe -Recurse | Where-Object { $_.FullName -match '\\x64\\MakeAppx\.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeAppx) { throw "Windows SDK MakeAppx.exe was not found." }
+          $out = "WebysAntivirus-${{ matrix.arch }}-$version.msix"
+          & $makeAppx.FullName pack /d $root /p $out /o
+          if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed." }
+          "This unsigned MSIX is for Microsoft Store Partner Center upload only. It is not for direct installation or GitHub release distribution." | Set-Content "STORE-UPLOAD-ONLY.txt"
+          Get-FileHash -Algorithm SHA256 $out | Format-List | Out-File "$out.sha256"
+
+      - name: Upload Partner Center package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebysAntivirus-Store-${{ matrix.arch }}
+          path: |
+            WebysAntivirus-${{ matrix.arch }}-*.msix
+            WebysAntivirus-${{ matrix.arch }}-*.msix.sha256
+            STORE-UPLOAD-ONLY.txt
+          if-no-files-found: error
+          retention-days: 14
