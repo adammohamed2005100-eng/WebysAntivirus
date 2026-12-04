@@ -146,6 +146,7 @@ namespace WebysAntivirus
                 TextBox username = AddField(dialog, "Username or email", 20, 138, entry.Username);
                 TextBox password = AddField(dialog, "Password", 20, 198, entry.Password);
                 password.UseSystemPasswordChar = true;
+                password.Width = 365;
                 CheckBox reveal = new CheckBox { Text = "Show", Location = new Point(407, 226), AutoSize = true };
                 reveal.CheckedChanged += delegate { password.UseSystemPasswordChar = !reveal.Checked; };
                 dialog.Controls.Add(reveal);
