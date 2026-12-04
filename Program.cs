@@ -58,6 +58,7 @@ internal static class WebysAntivirusApp
             int y = 125;
             AddNav("Overview", ShowDashboard, ref y);
             AddNav("Scan", ShowScan, ref y);
+            AddNav("Password Manager", ShowPasswordManager, ref y);
             AddNav("Reports", ShowReports, ref y);
             AddNav("Quarantine", ShowQuarantine, ref y);
             AddNav("Protection", ShowProtection, ref y);
@@ -151,7 +152,13 @@ internal static class WebysAntivirusApp
             Card("Your files stay on this PC", "The scanner reads selected folders locally. It does not upload file contents or launch Windows security commands.", 510, 270, 455, 125);
             ActionButton("Choose a folder to scan", 30, 430, 230, ChooseScanFolder);
             ActionButton("Open scan workspace", 275, 430, 210, ShowScan);
+            ActionButton("Open Password Manager", 510, 430, 230, ShowPasswordManager);
             ApplyTheme();
+        }
+
+        private void ShowPasswordManager()
+        {
+            using (PasswordManagerForm form = new PasswordManagerForm(darkMode)) form.ShowDialog(this);
         }
 
         private void ShowScan()
