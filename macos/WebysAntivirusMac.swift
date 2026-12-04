@@ -3,7 +3,17 @@ import AppKit
 import SwiftUI
 
 @main struct WebysAntivirusMacApp: App {
-    var body: some Scene { WindowGroup { AntivirusView().frame(minWidth: 640, minHeight: 560) } }
+    var body: some Scene {
+        WindowGroup {
+            TabView {
+                AntivirusView()
+                    .tabItem { Label("Scan", systemImage: "magnifyingglass") }
+                PasswordManagerView()
+                    .tabItem { Label("Passwords", systemImage: "key.horizontal") }
+            }
+            .frame(minWidth: 680, minHeight: 640)
+        }
+    }
 }
 struct Finding: Identifiable { let id = UUID(); let path: String; let signature: String }
 @MainActor final class Scanner: ObservableObject {
