@@ -83,10 +83,13 @@ struct PasswordManagerView: View {
             }
 
             if filtered.isEmpty {
-                ContentUnavailableView(search.isEmpty ? "No saved sign-ins" : "No matches",
-                                       systemImage: "key.horizontal",
-                                       description: Text(search.isEmpty ? "Add a sign-in to save it in the Mac Keychain." : "Try a different search."))
-                Spacer()
+                VStack(spacing: 10) {
+                    Image(systemName: "key.horizontal").font(.largeTitle).foregroundStyle(.secondary)
+                    Text(search.isEmpty ? "No saved sign-ins" : "No matches").font(.headline)
+                    Text(search.isEmpty ? "Add a sign-in to save it in the Mac Keychain." : "Try a different search.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -132,7 +135,7 @@ struct PasswordManagerView: View {
         HStack(spacing: 14) {
             Image(systemName: "key.fill")
                 .font(.title3)
-                .foregroundStyle(isReused || isShort ? .orange : .tint)
+                .foregroundStyle(isReused || isShort ? Color.orange : Color.accentColor)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title).font(.headline)
