@@ -80,6 +80,13 @@ struct AntivirusView: View {
             Text("WEBY'S ANTIVIRUS").font(.caption.bold()).foregroundStyle(.tint)
             Text("Security Center").font(.largeTitle.bold())
             Text("ClamAV on-demand folder scanner for macOS.").foregroundStyle(.secondary)
+            GroupBox {
+                Text("Real-time monitoring is not included. Only folders you select are scanned.")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text("Protection status").font(.headline)
+            }
             HStack { Button("Choose folder…") { scanner.choose() }; if let folder = scanner.folder { Text(folder.path).lineLimit(1).foregroundStyle(.secondary) } }
             HStack {
                 Button("Scan now") { scanner.scan() }.buttonStyle(.borderedProminent).disabled(scanner.busy || scanner.folder == nil)
