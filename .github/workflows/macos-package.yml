@@ -1,0 +1,80 @@
+name: Build macOS ClamAV installer
+on:
+  push:
+    branches: [main]
+    paths: [.release-version]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify official universal ClamAV
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg="$RUNNER_TEMP/clamav.pkg"
+          curl -fL https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.macos.universal.pkg -o "$pkg"
+          echo "b69eecbfc4eba394d7ee44b07abe9d0215801c14819465876b6e5c739205fb51  $pkg" | shasum -a 256 -c -
+          sudo installer -pkg "$pkg" -target /
+          test -x /usr/local/clamav/bin/clamscan
+          test -x /usr/local/clamav/bin/freshclam
+      - name: Build universal app and installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < .release-version | sed 's/^v//')"
+          app=build/WebysAntivirus.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/stage/Applications
+          swiftc -parse-as-library -target arm64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/arm64
+          swiftc -parse-as-library -target x86_64-apple-macos13.0 -framework SwiftUI -framework AppKit macos/WebysAntivirusMac.swift -o build/x86_64
+          lipo -create build/arm64 build/x86_64 -output "$app/Contents/MacOS/WebysAntivirus"
+          cp -R /usr/local/clamav "$app/Contents/Resources/clamav"
+          cp LICENSE README.md THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>WebysAntivirus</string>
+          <key>CFBundleIdentifier</key><string>com.webyswebsites.webysantivirus.mac</string>
+          <key>CFBundleName</key><string>Weby's Antivirus</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$version</string>
+          <key>CFBundleVersion</key><string>$version</string>
+          <key>LSMinimumSystemVersion</key><string>13.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --deep --sign - "$app"
+          cp -R "$app" build/stage/Applications/
+          pkgbuild --root build/stage --install-location / --identifier com.webyswebsites.webysantivirus.mac --version "$version" "build/WebysAntivirus-macOS-universal-$version.pkg"
+          shasum -a 256 "build/WebysAntivirus-macOS-universal-$version.pkg" > "build/WebysAntivirus-macOS-universal-$version.pkg.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WebysAntivirus-macOS
+          path: build/WebysAntivirus-macOS-universal-*.pkg*
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WebysAntivirus-macOS
+          path: release-assets
+      - name: Attach macOS installer to v2 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(tr -d '\r\n' < .release-version)"
+          for i in {1..30}; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
+            sleep 30
+          done
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
